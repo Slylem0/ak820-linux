@@ -30,6 +30,13 @@ const CSS: &str = r#"
 .thumb picture { border-radius: 8px; }
 .drop-hover { outline: 2px dashed @accent_color; outline-offset: 6px; }
 .keyboard-area { margin: 6px 0 2px 0; }
+.kb-stage { border-radius: 18px; background: radial-gradient(ellipse at 50% 35%, alpha(white, 0.07), alpha(black, 0.25) 75%); border: 1px solid alpha(currentColor, 0.06); }
+.lights-card { padding: 16px 18px; }
+.effect-chip { padding: 6px 10px; border-radius: 10px; font-weight: 500; }
+.effect-chip:checked { background: @accent_bg_color; color: @accent_fg_color; }
+.swatch { padding: 3px; min-width: 0; min-height: 0; border-radius: 99px; outline: 2px solid transparent; outline-offset: -1px; transition: outline-color 150ms; }
+.swatch.selected { outline-color: @accent_color; }
+.apply-big { padding: 12px 28px; font-weight: 700; }
 "#;
 
 fn main() -> glib::ExitCode {
