@@ -1,0 +1,15 @@
+[package]
+name = "ak820"
+description = "Línea de comandos para el AJAZZ AK820 Pro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "ak820"
+path = "src/main.rs"
+
+[dependencies]
+ak820-core = { path = "../ak820-core" }
+clap = { version = "4", features = ["derive"] }

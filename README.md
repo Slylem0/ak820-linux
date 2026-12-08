@@ -1,45 +1,73 @@
 # ak820-linux
 
-Control del teclado **AJAZZ AK820 Pro** en Linux, sin el programa oficial de Windows.
+Aplicación de escritorio para Linux que reemplaza el programa oficial (solo Windows) del teclado
+**AJAZZ AK820 Pro**: GIF de la pantalla, luces RGB, reloj y suspensión.
 
-> Estado: **en desarrollo**. Protocolo de la pantalla y de la hora verificado en hardware real.
-> Próximamente: aplicación con interfaz gráfica (GIF/imagen de la pantalla, RGB, macros).
+![Pestaña Pantalla](docs/img/pantalla.png)
 
-## Qué funciona hoy
+| Luces | Sistema |
+|---|---|
+| ![Luces](docs/img/luces.png) | ![Sistema](docs/img/sistema.png) |
+
+## Qué hace
 
 | Función | Estado |
 |---|---|
-| Sincronizar la hora de la pantalla | ✅ verificado |
-| Subir imagen a la pantalla TFT (128×128) | ✅ verificado |
-| GIF animado (hasta 255 cuadros) | ✅ verificado |
-| RGB / efectos | 🚧 en camino |
-| Macros / reasignar teclas | 🔍 pendiente de ingeniería inversa |
-| Interfaz gráfica | 🚧 en camino |
+| Subir imagen, GIF o video a la pantalla (128×128, hasta 255 cuadros) | ✅ verificado en el teclado |
+| Recorte, zoom, brillo, contraste, saturación y velocidad con vista previa animada | ✅ |
+| Galería de lo que importas | ✅ |
+| Sincronizar el reloj de la pantalla (también al conectar el cable) | ✅ verificado |
+| Efectos de luz (20), color, arcoíris, brillo, velocidad y dirección | 🧪 implementado, falta verificar en el teclado |
+| Tiempo de suspensión de las luces | 🧪 implementado, falta verificar |
+| Macros y reasignar teclas | 🔍 pendiente de ingeniería inversa |
 
-Requiere el teclado conectado **por cable USB** (`0c45:800a`). Por el receptor 2.4G no se puede controlar la pantalla.
+Para configurarlo, el teclado debe estar **conectado por cable USB** (`0c45:800a`). El receptor 2.4G
+(`0c45:fdfd`) usa otro protocolo y no permite controlar la pantalla.
 
-## Instalación (permisos)
+## Instalación
 
-```sh
-sudo cp 70-ajazz-ak820.rules /etc/udev/rules.d/
-sudo udevadm control --reload-rules && sudo udevadm trigger
-```
-
-Después desconecta y vuelve a conectar el cable. La regla da acceso a las interfaces HID al usuario con sesión activa
-y desactiva el autosuspend USB del teclado y del receptor 2.4G (ayuda si el receptor deja de escribir).
-
-## Pruebas
+Necesitas Rust, GTK 4 y libadwaita (en Arch: `sudo pacman -S rust gtk4 libadwaita`).
+Para usar videos, también `ffmpeg`.
 
 ```sh
-python3 probe/timesync.py     # pone la hora del PC en la pantalla
-python3 probe/testimage.py    # sube un patrón de colores
-
-# cualquier video o GIF → animación en la pantalla (máx. 255 cuadros)
-ffmpeg -i clip.mp4 -t 4 -vf "crop=ih:ih,scale=128:128,fps=12" -pix_fmt rgb565le -f rawvideo clip.raw
-python3 probe/upload_raw.py clip.raw 83   # 83 ms por cuadro
+git clone https://github.com/Slylem0/ak820-linux
+cd ak820-linux
+./install.sh
 ```
 
-## Protocolo (resumen)
+Esto instala `ak820-gui` (la aplicación, aparece como «AK820 Pro» en el menú) y `ak820` (línea de comandos)
+en `~/.local/bin`, y la regla de udev `70-ajazz-ak820.rules`, que da acceso al teclado sin root y desactiva
+el ahorro de energía USB del teclado y del receptor 2.4G (ayuda si el receptor deja de escribir).
+Después de instalar la regla, desconecta y vuelve a conectar el cable.
+
+## Línea de comandos
+
+```sh
+ak820 status                         # ¿está conectado?
+ak820 time                           # pone la hora del PC en la pantalla
+ak820 screen gato.gif                # sube un GIF
+ak820 screen clip.mp4 --seconds 5 --fps 12 --zoom 1.3
+ak820 effects                        # lista los efectos de luz
+ak820 lights flowing --rainbow --brightness 4 --speed 3
+ak820 lights static --color ff8f57
+ak820 sleep 5                        # apagar luces tras 5 minutos (never, 1, 5, 30)
+```
+
+## Cómo está hecho
+
+Workspace de Cargo:
+
+- `crates/ak820-core`: el protocolo (bytes exactos, probados sin hardware), acceso por hidraw y
+  conversión de imágenes, GIF y videos a cuadros RGB565.
+- `crates/ak820-gui`: la aplicación, en GTK 4 + libadwaita.
+- `crates/ak820-cli`: el comando `ak820`.
+- `probe/`: los scripts en Python con los que se verificó el protocolo en el teclado real.
+
+```sh
+cargo test        # pruebas del protocolo, la conversión de imágenes y la distribución del teclado
+```
+
+### Protocolo (resumen)
 
 El AK820 Pro usa un MCU Sonix y expone 4 interfaces HID:
 
@@ -50,9 +78,11 @@ El AK820 Pro usa un MCU Sonix y expone 4 interfaces HID:
 | 2 | 0xFF68 | **datos** (reportes de salida de 4096 B) |
 | 3 | 0xFF13 | **control** (feature reports de 64 B) |
 
-Subida de imagen: `START [04 18]` → `IMAGE_CFG [04 72 03 … nº de bloques]` → bloques de 4096 B por la
-interfaz de datos (cada uno responde `01 5A 02 00`) → `SAVE [04 02]`. La carga es una cabecera de 256 B
-(nº de cuadros + retardo por cuadro en unidades de 2 ms) seguida de los cuadros en RGB565 little-endian.
+- **Pantalla**: `START [04 18]` → `IMAGE_CFG [04 72 03 … nº de bloques]` → bloques de 4096 B por la
+  interfaz de datos (cada uno responde `01 5A 02 00`) → `SAVE [04 02]`. La carga es una cabecera de 256 B
+  (nº de cuadros + retardo por cuadro en unidades de 2 ms) seguida de los cuadros en RGB565 little-endian.
+- **Hora**: `START`, `[04 28]`, `[00 01 5A AA MM DD hh mm ss 00 04 … AA 55]`, `SAVE`.
+- **Luces**: `START`, `[04 13]`, `[modo R G B 0 0 0 0 arcoíris brillo velocidad dirección 0 0 55 AA]`, `[04 F0]`.
 
 En Linux, hidraw quita el primer byte de una escritura si es `0x00` (lo toma como report ID), así que cada
 bloque se escribe con un `0x00` delante.
@@ -62,8 +92,9 @@ bloque se escribe con un `0x00` delante.
 Basado en el trabajo de ingeniería inversa de:
 
 - [aar-rafi/aks075-linux](https://github.com/aar-rafi/aks075-linux) (MIT): protocolo de la pantalla del AKS075, modelo hermano.
-- [gohv/EPOMAKER-Ajazz-AK820-Pro](https://github.com/gohv/EPOMAKER-Ajazz-AK820-Pro): RGB, suspensión y hora del AK820 Pro.
-- [KyleBoyer/TFTTimeSync-node](https://github.com/KyleBoyer/TFTTimeSync-node): sincronización de hora.
+- [gohv/EPOMAKER-Ajazz-AK820-Pro](https://github.com/gohv/EPOMAKER-Ajazz-AK820-Pro) (MIT): luces, suspensión y hora del AK820 Pro.
+- [TaxMachine/ajazz-keyboard-software-linux](https://github.com/TaxMachine/ajazz-keyboard-software-linux) y
+  [KyleBoyer/TFTTimeSync-node](https://github.com/KyleBoyer/TFTTimeSync-node).
 
 ## Licencia
 

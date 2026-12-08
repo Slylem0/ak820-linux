@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AK820 Pro
+GenericName=Configuración del teclado
+Comment=Pantalla, luces y reloj del AJAZZ AK820 Pro
+Exec=ak820-gui %f
+Icon=input-keyboard
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+MimeType=image/gif;image/png;image/jpeg;image/webp;video/mp4;video/webm;
+Keywords=ajazz;ak820;teclado;keyboard;rgb;gif;
+StartupWMClass=io.github.slylem0.AK820

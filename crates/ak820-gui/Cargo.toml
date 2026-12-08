@@ -1,0 +1,18 @@
+[package]
+name = "ak820-gui"
+description = "Aplicación de escritorio para el AJAZZ AK820 Pro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "ak820-gui"
+path = "src/main.rs"
+
+[dependencies]
+ak820-core = { path = "../ak820-core" }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_16"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_6"] }
+async-channel = "2"
+image = { version = "0.25", default-features = false }

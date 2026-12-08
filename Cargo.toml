@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/ak820-core", "crates/ak820-cli", "crates/ak820-gui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Pablo Nicolás Marín"]
+repository = "https://github.com/Slylem0/ak820-linux"
+
+[profile.release]
+lto = "thin"
+strip = true
