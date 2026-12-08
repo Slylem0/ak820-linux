@@ -11,7 +11,7 @@ Control del teclado **AJAZZ AK820 Pro** en Linux, sin el programa oficial de Win
 |---|---|
 | Sincronizar la hora de la pantalla | ✅ verificado |
 | Subir imagen a la pantalla TFT (128×128) | ✅ verificado |
-| GIF animado | 🚧 en camino |
+| GIF animado (hasta 255 cuadros) | ✅ verificado |
 | RGB / efectos | 🚧 en camino |
 | Macros / reasignar teclas | 🔍 pendiente de ingeniería inversa |
 | Interfaz gráfica | 🚧 en camino |
@@ -33,6 +33,10 @@ y desactiva el autosuspend USB del teclado y del receptor 2.4G (ayuda si el rece
 ```sh
 python3 probe/timesync.py     # pone la hora del PC en la pantalla
 python3 probe/testimage.py    # sube un patrón de colores
+
+# cualquier video o GIF → animación en la pantalla (máx. 255 cuadros)
+ffmpeg -i clip.mp4 -t 4 -vf "crop=ih:ih,scale=128:128,fps=12" -pix_fmt rgb565le -f rawvideo clip.raw
+python3 probe/upload_raw.py clip.raw 83   # 83 ms por cuadro
 ```
 
 ## Protocolo (resumen)
