@@ -1,0 +1,7 @@
+# AJAZZ AK820 Pro (Sonix 0c45)
+# Acceso sin root a las interfaces HID (pantalla, RGB, hora) para el usuario con sesión activa
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="800a", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="fdfd", TAG+="uaccess"
+# Receptor 2.4G y teclado por cable: nunca suspender por ahorro de energía (USB autosuspend)
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="0c45", ATTR{idProduct}=="fdfd", TEST=="power/control", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="0c45", ATTR{idProduct}=="800a", TEST=="power/control", ATTR{power/control}="on"
