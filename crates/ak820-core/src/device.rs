@@ -228,7 +228,21 @@ impl<T: Transport> Keyboard<T> {
         self.send_ack(&control(CMD_START, 0, 1))?;
         self.send_ack(&control(CMD_MODE, 0, 1))?;
         self.send_ack(&lighting_data(l))?;
+        self.send_ack(&control(CMD_COMMIT, 0, 0))?;
         self.send_ack(&control(CMD_FINISH, 0, 1))
+    }
+
+    /// Guarda un color por tecla (índices de LED del firmware) y activa el modo por tecla.
+    pub fn set_custom(&mut self, colors: &[[u8; 3]; LED_COUNT], brightness: u8) -> Result<()> {
+        self.send_ack(&control(CMD_START, 0, 0))?;
+        self.send_ack(&control(CMD_RGB_BANK, 0, 9))?;
+        for p in rgb_bank(colors) {
+            self.send_ack(&p)?;
+        }
+        self.send_ack(&control(CMD_COMMIT, 0, 0))?;
+        self.send_ack(&control(CMD_FINISH, 0, 0))?;
+        let l = Lighting { effect: Effect::Custom, brightness, ..Lighting::default() };
+        self.set_lighting(&l)
     }
 
     /// Cambia el tiempo de suspensión de las luces.

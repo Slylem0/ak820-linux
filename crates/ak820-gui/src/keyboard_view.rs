@@ -5,7 +5,7 @@ use std::f64::consts::PI;
 use std::rc::Rc;
 use std::time::Instant;
 
-use ak820_core::{Direction, Effect, Lighting};
+use ak820_core::{ColorMode, Direction, Effect, Lighting};
 use gtk::cairo;
 use gtk::prelude::*;
 
@@ -13,7 +13,8 @@ use crate::state::Ui;
 
 #[derive(Clone, Copy)]
 enum Kind {
-    Key(&'static str),
+    /// Leyenda e índice de LED del firmware.
+    Key(&'static str, u8),
     Gap,
     Knob,
     Screen,
@@ -22,23 +23,23 @@ use Kind::*;
 
 /// Filas en unidades de tecla (u). Ancho total: 16,25 u.
 const ROWS: [&[(Kind, f64)]; 6] = [
-    &[(Key("Esc"), 1.0), (Gap, 0.5), (Key("F1"), 1.0), (Key("F2"), 1.0), (Key("F3"), 1.0), (Key("F4"), 1.0), (Gap, 0.25),
-      (Key("F5"), 1.0), (Key("F6"), 1.0), (Key("F7"), 1.0), (Key("F8"), 1.0), (Gap, 0.25), (Key("F9"), 1.0), (Key("F10"), 1.0),
-      (Key("F11"), 1.0), (Key("F12"), 1.0), (Key("Delete"), 1.0), (Gap, 0.25), (Knob, 1.0)],
-    &[(Key("`"), 1.0), (Key("1"), 1.0), (Key("2"), 1.0), (Key("3"), 1.0), (Key("4"), 1.0), (Key("5"), 1.0), (Key("6"), 1.0),
-      (Key("7"), 1.0), (Key("8"), 1.0), (Key("9"), 1.0), (Key("0"), 1.0), (Key("-"), 1.0), (Key("="), 1.0), (Key("Backspace"), 2.0),
-      (Gap, 0.25), (Key("Home"), 1.0)],
-    &[(Key("Tab"), 1.5), (Key("Q"), 1.0), (Key("W"), 1.0), (Key("E"), 1.0), (Key("R"), 1.0), (Key("T"), 1.0), (Key("Y"), 1.0),
-      (Key("U"), 1.0), (Key("I"), 1.0), (Key("O"), 1.0), (Key("P"), 1.0), (Key("["), 1.0), (Key("]"), 1.0), (Key("\\"), 1.5),
-      (Gap, 0.25), (Key("PgUp"), 1.0)],
-    &[(Key("Caps Lock"), 1.75), (Key("A"), 1.0), (Key("S"), 1.0), (Key("D"), 1.0), (Key("F"), 1.0), (Key("G"), 1.0), (Key("H"), 1.0),
-      (Key("J"), 1.0), (Key("K"), 1.0), (Key("L"), 1.0), (Key(";"), 1.0), (Key("'"), 1.0), (Key("Enter"), 2.25), (Gap, 0.25),
-      (Key("PgDn"), 1.0)],
-    &[(Key("Shift"), 2.25), (Key("Z"), 1.0), (Key("X"), 1.0), (Key("C"), 1.0), (Key("V"), 1.0), (Key("B"), 1.0), (Key("N"), 1.0),
-      (Key("M"), 1.0), (Key(","), 1.0), (Key("."), 1.0), (Key("/"), 1.0), (Key("Shift"), 1.75), (Gap, 0.25), (Key("↑"), 1.0),
+    &[(Key("Esc", 1), 1.0), (Gap, 0.5), (Key("F1", 2), 1.0), (Key("F2", 3), 1.0), (Key("F3", 4), 1.0), (Key("F4", 5), 1.0), (Gap, 0.25),
+      (Key("F5", 6), 1.0), (Key("F6", 7), 1.0), (Key("F7", 8), 1.0), (Key("F8", 9), 1.0), (Gap, 0.25), (Key("F9", 10), 1.0), (Key("F10", 11), 1.0),
+      (Key("F11", 12), 1.0), (Key("F12", 13), 1.0), (Key("Delete", 119), 1.0), (Gap, 0.25), (Knob, 1.0)],
+    &[(Key("`", 19), 1.0), (Key("1", 20), 1.0), (Key("2", 21), 1.0), (Key("3", 22), 1.0), (Key("4", 23), 1.0), (Key("5", 24), 1.0), (Key("6", 25), 1.0),
+      (Key("7", 26), 1.0), (Key("8", 27), 1.0), (Key("9", 28), 1.0), (Key("0", 29), 1.0), (Key("-", 30), 1.0), (Key("=", 31), 1.0), (Key("Backspace", 103), 2.0),
+      (Gap, 0.25), (Key("Home", 117), 1.0)],
+    &[(Key("Tab", 37), 1.5), (Key("Q", 38), 1.0), (Key("W", 39), 1.0), (Key("E", 40), 1.0), (Key("R", 41), 1.0), (Key("T", 42), 1.0), (Key("Y", 43), 1.0),
+      (Key("U", 44), 1.0), (Key("I", 45), 1.0), (Key("O", 46), 1.0), (Key("P", 47), 1.0), (Key("[", 48), 1.0), (Key("]", 49), 1.0), (Key("\\", 67), 1.5),
+      (Gap, 0.25), (Key("PgUp", 118), 1.0)],
+    &[(Key("Caps Lock", 55), 1.75), (Key("A", 56), 1.0), (Key("S", 57), 1.0), (Key("D", 58), 1.0), (Key("F", 59), 1.0), (Key("G", 60), 1.0), (Key("H", 61), 1.0),
+      (Key("J", 62), 1.0), (Key("K", 63), 1.0), (Key("L", 64), 1.0), (Key(";", 65), 1.0), (Key("'", 66), 1.0), (Key("Enter", 85), 2.25), (Gap, 0.25),
+      (Key("PgDn", 121), 1.0)],
+    &[(Key("Shift", 73), 2.25), (Key("Z", 74), 1.0), (Key("X", 75), 1.0), (Key("C", 76), 1.0), (Key("V", 77), 1.0), (Key("B", 78), 1.0), (Key("N", 79), 1.0),
+      (Key("M", 80), 1.0), (Key(",", 81), 1.0), (Key(".", 82), 1.0), (Key("/", 83), 1.0), (Key("Shift", 84), 1.75), (Gap, 0.25), (Key("↑", 101), 1.0),
       (Screen, 1.0)],
-    &[(Key("Ctrl"), 1.25), (Key("Win"), 1.25), (Key("Alt"), 1.25), (Key(""), 6.25), (Key("Alt"), 1.0), (Key("Fn"), 1.0),
-      (Key("Ctrl"), 1.0), (Gap, 0.25), (Key("←"), 1.0), (Key("↓"), 1.0), (Key("→"), 1.0)],
+    &[(Key("Ctrl", 91), 1.25), (Key("Win", 92), 1.25), (Key("Alt", 93), 1.25), (Key("", 94), 6.25), (Key("Alt", 95), 1.0), (Key("Fn", 96), 1.0),
+      (Key("Ctrl", 98), 1.0), (Gap, 0.25), (Key("←", 99), 1.0), (Key("↓", 100), 1.0), (Key("→", 102), 1.0)],
 ];
 const WIDTH_U: f64 = 16.25;
 const HEIGHT_U: f64 = 6.0;
@@ -94,9 +95,11 @@ fn led(l: &Lighting, cx: f64, cy: f64, idx: u32, t: f64) -> [f64; 3] {
         Effect::Shuttle => (cx * 15.0, (1.0 - ((cx - (8.0 + 8.0 * (tt * 1.5).sin())).abs() / 2.5)).max(0.08)),
         Effect::SingleOn => (noise(idx, 1) * 360.0, if noise(idx, (tt * 3.0) as u32) > 0.93 { 1.0 } else { 0.05 }),
         Effect::SingleOff => (cx * 22.0, if noise(idx, (tt * 3.0) as u32) > 0.93 { 0.05 } else { 1.0 }),
+        Effect::Custom => (0.0, 1.0),
     };
-    let base = if l.rainbow || l.effect == Effect::Spectrum {
-        hsv(hue, 0.85, 1.0)
+    let base = if l.color_mode != ColorMode::Fixed || l.effect == Effect::Spectrum {
+        let sign = if l.color_mode == ColorMode::RainbowReversed { -1.0 } else { 1.0 };
+        hsv(hue * sign, 0.85, 1.0)
     } else {
         [l.rgb[0] as f64 / 255.0, l.rgb[1] as f64 / 255.0, l.rgb[2] as f64 / 255.0]
     };
@@ -281,129 +284,246 @@ fn draw_screen(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, u: f64, fram
     let _ = cr.fill();
 }
 
+/// Geometría del dibujo para un tamaño dado (compartida por el dibujo y los clics).
+struct Geo {
+    ox: f64,
+    oy: f64,
+    u: f64,
+    cw: f64,
+    ch: f64,
+}
+
+const BEZEL_X: f64 = 0.42;
+const BEZEL_TOP: f64 = 0.42;
+const BEZEL_BOT: f64 = 0.5;
+
+fn geo(w: f64, h: f64) -> Geo {
+    let total_w = WIDTH_U + 2.0 * BEZEL_X;
+    let total_h = HEIGHT_U + BEZEL_TOP + BEZEL_BOT;
+    let u = ((w - 24.0) / total_w).min((h - 30.0) / total_h).max(8.0);
+    let (cw, ch) = (total_w * u, total_h * u);
+    Geo { ox: (w - cw) / 2.0, oy: (h - ch) / 2.0 - u * 0.08, u, cw, ch }
+}
+
+/// Una pieza del teclado ya ubicada: rectángulo en píxeles y centro en unidades.
+struct Placed {
+    kind: Kind,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    cu: (f64, f64),
+}
+
+fn place(g: &Geo) -> Vec<Placed> {
+    let u = g.u;
+    let gap = (u * 0.07).max(2.0);
+    let mut out = Vec::new();
+    for (ri, row) in ROWS.iter().enumerate() {
+        let mut x = 0.0;
+        // La fila F está un poco separada del resto, como en el teclado real.
+        let fy = if ri == 0 { -0.08 } else { 0.0 };
+        for (kind, wu) in row.iter() {
+            if !matches!(kind, Gap) {
+                out.push(Placed {
+                    kind: *kind,
+                    x: g.ox + BEZEL_X * u + x * u + gap / 2.0,
+                    y: g.oy + BEZEL_TOP * u + (ri as f64 + fy) * u + gap / 2.0,
+                    w: wu * u - gap,
+                    h: u - gap,
+                    cu: (x + wu / 2.0, ri as f64 + 0.5),
+                });
+            }
+            x += wu;
+        }
+    }
+    out
+}
+
+/// Teclas con su LED y su centro (en unidades), para las plantillas.
+pub struct KeyInfo {
+    pub led: u8,
+    pub label: &'static str,
+    pub cx: f64,
+    pub cy: f64,
+}
+
+pub fn keys() -> Vec<KeyInfo> {
+    place(&geo(1000.0, 400.0))
+        .into_iter()
+        .filter_map(|p| match p.kind {
+            Key(label, led) => Some(KeyInfo { led, label, cx: p.cu.0 / WIDTH_U, cy: p.cu.1 / HEIGHT_U }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn led_at(w: f64, h: f64, px: f64, py: f64) -> Option<u8> {
+    place(&geo(w, h)).into_iter().find_map(|p| match p.kind {
+        Key(_, led) if px >= p.x && px <= p.x + p.w && py >= p.y && py <= p.y + p.h => Some(led),
+        _ => None,
+    })
+}
+
 pub fn new(ui: &Rc<Ui>) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder().hexpand(true).content_height(340).css_classes(["keyboard-area"]).build();
     let start = Instant::now();
-    let ui = ui.clone();
-    area.set_draw_func(move |_, cr, w, h| {
-        let t = start.elapsed().as_secs_f64();
-        let s = ui.shared.borrow();
-        let l = s.lighting;
-        let (w, h) = (w as f64, h as f64);
-        // Márgenes del chasis en unidades de tecla.
-        let (bezel_x, bezel_top, bezel_bot) = (0.42, 0.42, 0.5);
-        let total_w = WIDTH_U + 2.0 * bezel_x;
-        let total_h = HEIGHT_U + bezel_top + bezel_bot;
-        let u = ((w - 24.0) / total_w).min((h - 30.0) / total_h).max(8.0);
-        let (cw, ch) = (total_w * u, total_h * u);
-        let ox = (w - cw) / 2.0;
-        let oy = (h - ch) / 2.0 - u * 0.08;
-        let bright = l.brightness.min(5) as f64 / 5.0;
+    {
+        let ui = ui.clone();
+        area.set_draw_func(move |_, cr, w, h| draw(cr, w as f64, h as f64, &ui, start.elapsed().as_secs_f64()));
+    }
 
-        // Sombra en la mesa
-        for i in 0..8 {
-            let k = i as f64;
-            rounded(cr, ox + u * 0.1 - k * 2.0, oy + u * 0.35 + k * 1.2, cw - u * 0.2 + k * 4.0, ch + k * 1.5, u * 0.5 + k * 2.0);
-            cr.set_source_rgba(0.0, 0.0, 0.0, 0.06);
-            let _ = cr.fill();
-        }
-
-        // Chasis: plástico mate con borde superior iluminado
-        rounded(cr, ox, oy, cw, ch, u * 0.45);
-        let g = cairo::LinearGradient::new(0.0, oy, 0.0, oy + ch);
-        g.add_color_stop_rgb(0.0, 0.2, 0.205, 0.225);
-        g.add_color_stop_rgb(0.08, 0.145, 0.15, 0.165);
-        g.add_color_stop_rgb(1.0, 0.085, 0.088, 0.098);
-        let _ = cr.set_source(&g);
-        let _ = cr.fill_preserve();
-        let g = cairo::LinearGradient::new(0.0, oy, 0.0, oy + ch);
-        g.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.22);
-        g.add_color_stop_rgba(0.3, 1.0, 1.0, 1.0, 0.04);
-        g.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.02);
-        let _ = cr.set_source(&g);
-        cr.set_line_width(1.2);
-        let _ = cr.stroke();
-
-        // Placa donde van los switches
-        let (px, py) = (ox + bezel_x * u - u * 0.06, oy + bezel_top * u - u * 0.06);
-        let (pw, ph) = (WIDTH_U * u + u * 0.12, HEIGHT_U * u + u * 0.12);
-        rounded(cr, px, py, pw, ph, u * 0.14);
-        cr.set_source_rgb(0.035, 0.036, 0.04);
-        let _ = cr.fill_preserve();
-        cr.set_source_rgba(0.0, 0.0, 0.0, 0.6);
-        cr.set_line_width(1.5);
-        let _ = cr.stroke();
-
-        let gap = (u * 0.07).max(2.0);
-        let mut caps = Vec::new();
-        let mut knob = None;
-        let mut screen = None;
-        let mut idx = 0u32;
-        for (ri, row) in ROWS.iter().enumerate() {
-            let mut x = 0.0;
-            // La fila F está separada un poco del resto, como en el teclado real.
-            let fy = if ri == 0 { -0.08 } else { 0.0 };
-            for (kind, wu) in row.iter() {
-                let kx = ox + bezel_x * u + x * u + gap / 2.0;
-                let ky = oy + bezel_top * u + (ri as f64 + fy) * u + gap / 2.0;
-                let (kw, kh) = (wu * u - gap, u - gap);
-                match kind {
-                    Gap => {}
-                    Knob => knob = Some((kx + kw / 2.0, ky + kh / 2.0, kh * 0.5)),
-                    Screen => screen = Some((kx, ky, kw, kh)),
-                    Key(label) => {
-                        let led = led(&l, x + wu / 2.0, ri as f64 + 0.5, idx, t);
-                        idx += 1;
-                        caps.push(Cap { x: kx, y: ky, w: kw, h: kh, led, label });
-                    }
+    // Pintar teclas en el modo «Por tecla»: clic o arrastre.
+    let drag = gtk::GestureDrag::new();
+    let paint = {
+        let ui = ui.clone();
+        move |a: &gtk::DrawingArea, x: f64, y: f64| {
+            let mut s = ui.shared.borrow_mut();
+            if s.lighting.effect != Effect::Custom {
+                return;
+            }
+            if let Some(led) = led_at(a.width() as f64, a.height() as f64, x, y) {
+                let b = s.brush;
+                if s.custom[led as usize] != b {
+                    s.custom[led as usize] = b;
+                    s.custom_dirty = true;
                 }
-                x += wu;
             }
         }
-
-        // Luz que se escapa por debajo de cada tecla (se dibuja antes, en la placa).
-        cr.save().ok();
-        rounded(cr, px, py, pw, ph, u * 0.14);
-        cr.clip();
-        for c in &caps {
-            let lum = c.led[0].max(c.led[1]).max(c.led[2]);
-            if lum < 0.02 {
-                continue;
+    };
+    {
+        let paint = paint.clone();
+        drag.connect_drag_begin(move |g, x, y| {
+            if let Some(a) = g.widget().and_downcast::<gtk::DrawingArea>() {
+                paint(&a, x, y);
             }
-            for (grow, a) in [(0.2, 0.18), (0.1, 0.35), (0.03, 0.7)] {
-                let gpx = u * grow;
-                rounded(cr, c.x - gpx, c.y - gpx, c.w + 2.0 * gpx, c.h + 2.0 * gpx, u * 0.12 + gpx);
-                cr.set_source_rgba(c.led[0], c.led[1], c.led[2], a);
-                let _ = cr.fill();
-            }
-        }
-        cr.restore().ok();
-
-        cr.select_font_face("Inter", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        for c in &caps {
-            let lum = c.led[0].max(c.led[1]).max(c.led[2]);
-            draw_cap(cr, c, u, if bright > 0.0 { lum } else { 0.0 });
-        }
-        if let Some((cx, cy, r)) = knob {
-            draw_knob(cr, cx, cy, r, t);
-        }
-        if let Some((x, y, w, h)) = screen {
-            draw_screen(cr, x, y, w, h, u, s.frames.get(s.frame_idx));
-        }
-
-        // Testigos de estado en el borde superior, entre F12 y la perilla
-        let lx = ox + cw - bezel_x * u - u * 1.55;
-        for i in 0..3 {
-            cr.arc(lx + i as f64 * u * 0.16, oy + bezel_top * u * 0.5, u * 0.035, 0.0, 2.0 * PI);
-            cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);
-            let _ = cr.fill();
+        });
+    }
+    drag.connect_drag_update(move |g, dx, dy| {
+        if let (Some(a), Some((x, y))) = (g.widget().and_downcast::<gtk::DrawingArea>(), g.start_point()) {
+            paint(&a, x + dx, y + dy);
         }
     });
+    area.add_controller(drag);
+    {
+        let ui = ui.clone();
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(move |m, x, y| {
+            if let Some(a) = m.widget().and_downcast::<gtk::DrawingArea>() {
+                let custom = ui.shared.borrow().lighting.effect == Effect::Custom;
+                let over = custom && led_at(a.width() as f64, a.height() as f64, x, y).is_some();
+                a.set_cursor_from_name(Some(if over { "crosshair" } else { "default" }));
+            }
+        });
+        area.add_controller(motion);
+    }
     area.add_tick_callback(|a, _| {
         a.queue_draw();
         gtk::glib::ControlFlow::Continue
     });
     area
+}
+
+fn draw(cr: &cairo::Context, w: f64, h: f64, ui: &Ui, t: f64) {
+    let s = ui.shared.borrow();
+    let l = s.lighting;
+    let g = geo(w, h);
+    let (ox, oy, u, cw, ch) = (g.ox, g.oy, g.u, g.cw, g.ch);
+    let bright = l.brightness.min(5) as f64 / 5.0;
+
+    // Sombra en la mesa
+    for i in 0..8 {
+        let k = i as f64;
+        rounded(cr, ox + u * 0.1 - k * 2.0, oy + u * 0.35 + k * 1.2, cw - u * 0.2 + k * 4.0, ch + k * 1.5, u * 0.5 + k * 2.0);
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.06);
+        let _ = cr.fill();
+    }
+
+    // Chasis: plástico mate con borde superior iluminado
+    rounded(cr, ox, oy, cw, ch, u * 0.45);
+    let gr = cairo::LinearGradient::new(0.0, oy, 0.0, oy + ch);
+    gr.add_color_stop_rgb(0.0, 0.2, 0.205, 0.225);
+    gr.add_color_stop_rgb(0.08, 0.145, 0.15, 0.165);
+    gr.add_color_stop_rgb(1.0, 0.085, 0.088, 0.098);
+    let _ = cr.set_source(&gr);
+    let _ = cr.fill_preserve();
+    let gr = cairo::LinearGradient::new(0.0, oy, 0.0, oy + ch);
+    gr.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.22);
+    gr.add_color_stop_rgba(0.3, 1.0, 1.0, 1.0, 0.04);
+    gr.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.02);
+    let _ = cr.set_source(&gr);
+    cr.set_line_width(1.2);
+    let _ = cr.stroke();
+
+    // Placa donde van los switches
+    let (px, py) = (ox + BEZEL_X * u - u * 0.06, oy + BEZEL_TOP * u - u * 0.06);
+    let (pw, ph) = (WIDTH_U * u + u * 0.12, HEIGHT_U * u + u * 0.12);
+    rounded(cr, px, py, pw, ph, u * 0.14);
+    cr.set_source_rgb(0.035, 0.036, 0.04);
+    let _ = cr.fill_preserve();
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.6);
+    cr.set_line_width(1.5);
+    let _ = cr.stroke();
+
+    let mut caps = Vec::new();
+    let mut knob = None;
+    let mut screen = None;
+    let mut idx = 0u32;
+    for p in place(&g) {
+        match p.kind {
+            Gap => {}
+            Knob => knob = Some((p.x + p.w / 2.0, p.y + p.h / 2.0, p.h * 0.5)),
+            Screen => screen = Some((p.x, p.y, p.w, p.h)),
+            Key(label, led_idx) => {
+                let c = if l.effect == Effect::Custom {
+                    let c = s.custom[led_idx as usize];
+                    [c[0] as f64 / 255.0 * bright, c[1] as f64 / 255.0 * bright, c[2] as f64 / 255.0 * bright]
+                } else {
+                    led(&l, p.cu.0, p.cu.1, idx, t)
+                };
+                idx += 1;
+                caps.push(Cap { x: p.x, y: p.y, w: p.w, h: p.h, led: c, label });
+            }
+        }
+    }
+
+    // Luz que se escapa por debajo de cada tecla (se dibuja antes, en la placa).
+    cr.save().ok();
+    rounded(cr, px, py, pw, ph, u * 0.14);
+    cr.clip();
+    for c in &caps {
+        let lum = c.led[0].max(c.led[1]).max(c.led[2]);
+        if lum < 0.02 {
+            continue;
+        }
+        for (grow, a) in [(0.2, 0.18), (0.1, 0.35), (0.03, 0.7)] {
+            let gpx = u * grow;
+            rounded(cr, c.x - gpx, c.y - gpx, c.w + 2.0 * gpx, c.h + 2.0 * gpx, u * 0.12 + gpx);
+            cr.set_source_rgba(c.led[0], c.led[1], c.led[2], a);
+            let _ = cr.fill();
+        }
+    }
+    cr.restore().ok();
+
+    cr.select_font_face("Inter", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+    for c in &caps {
+        let lum = c.led[0].max(c.led[1]).max(c.led[2]);
+        draw_cap(cr, c, u, if bright > 0.0 { lum } else { 0.0 });
+    }
+    if let Some((cx, cy, r)) = knob {
+        draw_knob(cr, cx, cy, r, t);
+    }
+    if let Some((x, y, w, h)) = screen {
+        draw_screen(cr, x, y, w, h, u, s.frames.get(s.frame_idx));
+    }
+
+    // Testigos de estado en el borde superior
+    let lx = ox + cw - BEZEL_X * u - u * 1.55;
+    for i in 0..3 {
+        cr.arc(lx + i as f64 * u * 0.16, oy + BEZEL_TOP * u * 0.5, u * 0.035, 0.0, 2.0 * PI);
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);
+        let _ = cr.fill();
+    }
 }
 
 #[cfg(test)]
@@ -419,9 +539,19 @@ mod tests {
     }
 
     #[test]
+    fn led_indexes_are_unique() {
+        let k = keys();
+        let mut leds: Vec<u8> = k.iter().map(|k| k.led).collect();
+        leds.sort();
+        leds.dedup();
+        assert_eq!(leds.len(), k.len());
+        assert_eq!(k.len(), 81);
+    }
+
+    #[test]
     fn screen_is_right_of_up_arrow() {
         let row = ROWS[4];
-        let up = row.iter().position(|(k, _)| matches!(k, Key("↑"))).unwrap();
+        let up = row.iter().position(|(k, _)| matches!(k, Key("↑", _))).unwrap();
         assert!(matches!(row[up + 1].0, Screen));
     }
 }

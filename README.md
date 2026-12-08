@@ -17,7 +17,8 @@ Aplicación de escritorio para Linux que reemplaza el programa oficial (solo Win
 | Recorte, zoom, brillo, contraste, saturación y velocidad con vista previa animada | ✅ |
 | Galería de lo que importas | ✅ |
 | Sincronizar el reloj de la pantalla (también al conectar el cable) | ✅ verificado |
-| Efectos de luz (20), color, arcoíris, brillo, velocidad y dirección | 🧪 implementado, falta verificar en el teclado |
+| Efectos de luz (los 20 del firmware), color, arcoíris normal o invertido, brillo, velocidad y dirección | ✅ el teclado confirma cada comando |
+| Modo **Por tecla**: pintar cada tecla con el mouse, 10 plantillas (Gamer, Atardecer, Fuego…) | ✅ el teclado confirma cada comando |
 | Tiempo de suspensión de las luces | 🧪 implementado, falta verificar |
 | Macros y reasignar teclas | 🔍 pendiente de ingeniería inversa |
 
@@ -82,7 +83,8 @@ El AK820 Pro usa un MCU Sonix y expone 4 interfaces HID:
   interfaz de datos (cada uno responde `01 5A 02 00`) → `SAVE [04 02]`. La carga es una cabecera de 256 B
   (nº de cuadros + retardo por cuadro en unidades de 2 ms) seguida de los cuadros en RGB565 little-endian.
 - **Hora**: `START`, `[04 28]`, `[00 01 5A AA MM DD hh mm ss 00 04 … AA 55]`, `SAVE`.
-- **Luces**: `START`, `[04 13]`, `[modo R G B 0 0 0 0 arcoíris brillo velocidad dirección 0 0 55 AA]`, `[04 F0]`.
+- **Luces**: `START`, `[04 13]`, `[modo R G B 0 0 0 0 colorido brillo velocidad dirección 0 0 AA 55]`, `COMMIT [04 02]`, `[04 F0]`. Colorido: 0 fijo, 1 arcoíris, 2 arcoíris invertido.
+- **Por tecla**: `START` (0), `[04 23 … 09]`, 9 paquetes con 144 × `[índice R G B]` + `AA 55`, `COMMIT`, `FINISH` (0); luego el modo `0x80`.
 
 En Linux, hidraw quita el primer byte de una escritura si es `0x00` (lo toma como report ID), así que cada
 bloque se escribe con un `0x00` delante.
@@ -93,6 +95,7 @@ Basado en el trabajo de ingeniería inversa de:
 
 - [aar-rafi/aks075-linux](https://github.com/aar-rafi/aks075-linux) (MIT): protocolo de la pantalla del AKS075, modelo hermano.
 - [gohv/EPOMAKER-Ajazz-AK820-Pro](https://github.com/gohv/EPOMAKER-Ajazz-AK820-Pro) (MIT): luces, suspensión y hora del AK820 Pro.
+- [Twyx22/ak820-center](https://github.com/Twyx22/ak820-center) (MIT): protocolo del driver oficial (modo por tecla, índices de LED, arcoíris invertido).
 - [TaxMachine/ajazz-keyboard-software-linux](https://github.com/TaxMachine/ajazz-keyboard-software-linux) y
   [KyleBoyer/TFTTimeSync-node](https://github.com/KyleBoyer/TFTTimeSync-node).
 

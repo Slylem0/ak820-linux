@@ -2,11 +2,13 @@
 
 use std::f64::consts::PI;
 use std::rc::Rc;
+use std::time::Duration;
 
 use adw::prelude::*;
-use ak820_core::{Direction, Effect, Keyboard, Lighting};
+use ak820_core::{ColorMode, Direction, Effect, Keyboard, Lighting};
 use gtk::gdk;
 
+use crate::patterns::{self, Pattern};
 use crate::state::Ui;
 use crate::{keyboard_view, worker};
 
@@ -56,29 +58,49 @@ fn slider_row(title: &str, icon: &str) -> (gtk::Box, gtk::Scale, gtk::Label) {
     (col, scale, value)
 }
 
-/// Botón redondo con un color (o el arcoíris si `rgb` es None).
-fn swatch(name: &str, rgb: Option<[u8; 3]>) -> gtk::Button {
-    let dot = gtk::DrawingArea::builder().content_width(26).content_height(26).build();
-    dot.set_draw_func(move |_, cr, w, h| {
+#[derive(Clone, Copy)]
+enum Dot {
+    Solid([u8; 3]),
+    Rainbow { reversed: bool },
+}
+
+/// Botón redondo con un color o un arcoíris.
+fn swatch(name: &str, dot: Dot) -> gtk::Button {
+    let area = gtk::DrawingArea::builder().content_width(26).content_height(26).build();
+    area.set_draw_func(move |_, cr, w, h| {
         let (cx, cy, r) = (w as f64 / 2.0, h as f64 / 2.0, w.min(h) as f64 / 2.0);
-        match rgb {
-            Some(c) => {
+        match dot {
+            Dot::Solid(c) => {
                 cr.arc(cx, cy, r, 0.0, 2.0 * PI);
                 cr.set_source_rgb(c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0);
                 let _ = cr.fill();
             }
-            None => {
+            Dot::Rainbow { reversed } => {
                 let n = 36;
                 for i in 0..n {
                     let a0 = i as f64 / n as f64 * 2.0 * PI;
                     let a1 = (i + 1) as f64 / n as f64 * 2.0 * PI + 0.02;
-                    let c = keyboard_view::hsv(i as f64 * 360.0 / n as f64, 0.85, 1.0);
+                    let hue = i as f64 * 360.0 / n as f64;
+                    let c = keyboard_view::hsv(if reversed { -hue } else { hue }, 0.85, 1.0);
                     cr.move_to(cx, cy);
                     cr.arc(cx, cy, r, a0, a1);
                     cr.close_path();
                     cr.set_source_rgb(c[0], c[1], c[2]);
                     let _ = cr.fill();
                 }
+                // Flecha que indica el sentido del giro.
+                cr.arc(cx, cy, r * 0.45, 0.0, 2.0 * PI);
+                cr.set_source_rgba(0.08, 0.08, 0.1, 0.9);
+                let _ = cr.fill();
+                cr.set_source_rgb(1.0, 1.0, 1.0);
+                cr.set_line_width(1.4);
+                let (a0, a1) = (-PI * 0.9, PI * 0.4);
+                cr.arc(cx, cy, r * 0.25, a0, a1);
+                let _ = cr.stroke();
+                let a = if reversed { a0 } else { a1 };
+                let (tx, ty) = (cx + a.cos() * r * 0.25, cy + a.sin() * r * 0.25);
+                cr.arc(tx, ty, 1.6, 0.0, 2.0 * PI);
+                let _ = cr.fill();
             }
         }
         cr.arc(cx, cy, r - 0.5, 0.0, 2.0 * PI);
@@ -86,7 +108,7 @@ fn swatch(name: &str, rgb: Option<[u8; 3]>) -> gtk::Button {
         cr.set_line_width(1.0);
         let _ = cr.stroke();
     });
-    gtk::Button::builder().child(&dot).tooltip_text(name).css_classes(["swatch", "flat", "circular"]).build()
+    gtk::Button::builder().child(&area).tooltip_text(name).css_classes(["swatch", "flat", "circular"]).build()
 }
 
 /// Si la dirección guardada no vale para el efecto, usa la primera que sí.
@@ -101,14 +123,12 @@ fn rgba(c: [u8; 3]) -> gdk::RGBA {
     gdk::RGBA::new(c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0)
 }
 
+fn hex(c: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
 pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
     let root = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(0).build();
-
-    let banner = adw::Banner::builder()
-        .title("Las luces todavía no se han probado en tu teclado: si algo no cambia, avísalo en GitHub")
-        .revealed(true)
-        .build();
-    root.append(&banner);
 
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -127,6 +147,12 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
     stage.append(&caption);
     body.append(&stage);
 
+    // AK820_EFFECT=custom abre la pestaña con ese efecto (útil para capturas).
+    if let Ok(name) = std::env::var("AK820_EFFECT") {
+        if let Some(e) = Effect::ALL.into_iter().find(|e| format!("{e:?}").eq_ignore_ascii_case(&name)) {
+            ui.shared.borrow_mut().lighting.effect = e;
+        }
+    }
     let l0 = ui.shared.borrow().lighting;
 
     // Efectos: una ficha por efecto
@@ -134,13 +160,17 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
         .selection_mode(gtk::SelectionMode::None)
         .homogeneous(true)
         .min_children_per_line(2)
-        .max_children_per_line(10)
+        .max_children_per_line(11)
         .column_spacing(6)
         .row_spacing(6)
         .build();
     let mut effect_buttons: Vec<gtk::ToggleButton> = Vec::new();
     for e in Effect::ALL {
         let b = gtk::ToggleButton::builder().label(e.label()).css_classes(["effect-chip"]).active(e == l0.effect).build();
+        if e == Effect::Custom {
+            b.add_css_class("effect-custom");
+            b.set_tooltip_text(Some("Pinta cada tecla de un color"));
+        }
         if let Some(first) = effect_buttons.first() {
             b.set_group(Some(first));
         }
@@ -149,20 +179,50 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
     }
     body.append(&card("Efecto", &effects));
 
+    // Por tecla: plantillas (solo se ve en ese modo)
+    let templates = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .homogeneous(true)
+        .min_children_per_line(2)
+        .max_children_per_line(10)
+        .column_spacing(6)
+        .row_spacing(6)
+        .build();
+    let mut template_buttons = Vec::new();
+    for p in Pattern::ALL {
+        let b = gtk::Button::builder().label(p.label()).css_classes(["effect-chip"]).build();
+        templates.append(&b);
+        template_buttons.push((p, b));
+    }
+    let custom_hint = gtk::Label::builder()
+        .label("Elige un color abajo y haz clic o arrastra sobre las teclas para pintarlas. Las plantillas pintan todo de una vez.")
+        .xalign(0.0)
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .build();
+    let custom_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).build();
+    custom_box.append(&custom_hint);
+    custom_box.append(&templates);
+    let custom_card = card("Por tecla · plantillas", &custom_box);
+    let custom_rev = gtk::Revealer::builder().child(&custom_card).transition_type(gtk::RevealerTransitionType::SlideDown).build();
+    body.append(&custom_rev);
+
     // Color + brillo
     let swatches = gtk::FlowBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .min_children_per_line(4)
-        .max_children_per_line(11)
+        .max_children_per_line(12)
         .column_spacing(2)
         .row_spacing(2)
         .build();
-    let rainbow_btn = swatch("Arcoíris", None);
+    let rainbow_btn = swatch("Arcoíris", Dot::Rainbow { reversed: false });
+    let reverse_btn = swatch("Arcoíris invertido", Dot::Rainbow { reversed: true });
     swatches.append(&rainbow_btn);
+    swatches.append(&reverse_btn);
     let preset_btns: Vec<(gtk::Button, [u8; 3])> = PRESETS
         .iter()
         .map(|(n, c)| {
-            let b = swatch(n, Some(*c));
+            let b = swatch(n, Dot::Solid(*c));
             swatches.append(&b);
             (b, *c)
         })
@@ -172,17 +232,17 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
     custom.set_valign(gtk::Align::Center);
     custom.set_rgba(&rgba(l0.rgb));
     swatches.append(&custom);
-    let hex = gtk::Label::builder().xalign(0.0).css_classes(["monospace", "dim-label"]).build();
+    let color_info = gtk::Label::builder().xalign(0.0).css_classes(["monospace", "dim-label"]).build();
     let (bright_row, bright, bright_val) = slider_row("Brillo", "display-brightness-symbolic");
     bright.set_value(l0.brightness as f64);
     let color_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).build();
     color_box.append(&swatches);
-    color_box.append(&hex);
-    color_box.append(&bright_row);
+    color_box.append(&color_info);
     let color_card = card("Color", &color_box);
     color_card.set_hexpand(true);
+    let color_title = color_card.first_child().and_downcast::<gtk::Label>().unwrap();
 
-    // Movimiento: velocidad + dirección
+    // Movimiento: brillo, velocidad, dirección
     let (speed_row, speed, speed_val) = slider_row("Velocidad", "media-seek-forward-symbolic");
     speed.set_value(l0.speed as f64);
     let dir_box = gtk::Box::builder().css_classes(["linked"]).halign(gtk::Align::Start).build();
@@ -200,13 +260,19 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
     dir_row.append(&gtk::Label::builder().label("Dirección").xalign(0.0).hexpand(true).build());
     dir_row.append(&dir_box);
     let move_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(14).build();
+    move_box.append(&bright_row);
     move_box.append(&speed_row);
     move_box.append(&dir_row);
-    let move_card = card("Movimiento", &move_box);
+    let apply = gtk::Button::builder()
+        .label("Aplicar al teclado")
+        .css_classes(["suggested-action", "pill", "apply-big"])
+        .vexpand(true)
+        .valign(gtk::Align::End)
+        .build();
+    move_box.append(&apply);
+    let move_card = card("Ajustes", &move_box);
     move_card.set_hexpand(true);
 
-    let apply = gtk::Button::builder().label("Aplicar al teclado").css_classes(["suggested-action", "pill", "apply-big"]).vexpand(true).valign(gtk::Align::End).build();
-    move_box.append(&apply);
     let row = gtk::Box::builder().spacing(18).homogeneous(true).build();
     row.append(&color_card);
     row.append(&move_card);
@@ -218,10 +284,15 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
     // Refresca la interfaz a partir del estado.
     let refresh: Rc<dyn Fn()> = {
         let ui = ui.clone();
-        let (caption, hex, bright_val, speed_val, speed) = (caption.clone(), hex.clone(), bright_val.clone(), speed_val.clone(), speed.clone());
-        let (rainbow_btn, preset_btns, dir_buttons) = (rainbow_btn.clone(), preset_btns.clone(), dir_buttons.clone());
+        let (caption, color_info, bright_val, speed_val, speed) =
+            (caption.clone(), color_info.clone(), bright_val.clone(), speed_val.clone(), speed.clone());
+        let (rainbow_btn, reverse_btn, preset_btns, dir_buttons) =
+            (rainbow_btn.clone(), reverse_btn.clone(), preset_btns.clone(), dir_buttons.clone());
+        let (custom_rev, color_card, color_title) = (custom_rev.clone(), color_card.clone(), color_title.clone());
         Rc::new(move || {
-            let l: Lighting = ui.shared.borrow().lighting;
+            let s = ui.shared.borrow();
+            let l: Lighting = s.lighting;
+            let per_key = l.effect == Effect::Custom;
             let allowed = l.effect.directions();
             for ((d, _), b) in DIRS.iter().zip(&dir_buttons) {
                 b.set_sensitive(allowed.contains(d));
@@ -232,15 +303,36 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
             speed.set_sensitive(l.effect.uses_speed());
             bright_val.set_label(&l.brightness.to_string());
             speed_val.set_label(&l.speed.to_string());
+            custom_rev.set_visible(per_key);
+            custom_rev.set_reveal_child(per_key);
+            color_card.set_sensitive(per_key || l.effect.uses_color());
+            color_title.set_label(if per_key { "Pincel" } else { "Color" });
+            rainbow_btn.set_visible(!per_key);
+            reverse_btn.set_visible(!per_key);
+
             let mark = |b: &gtk::Button, on: bool| if on { b.add_css_class("selected") } else { b.remove_css_class("selected") };
-            mark(&rainbow_btn, l.rainbow);
+            let current = if per_key { s.brush } else { l.rgb };
+            let solid = per_key || l.color_mode == ColorMode::Fixed;
+            mark(&rainbow_btn, !per_key && l.color_mode == ColorMode::Rainbow);
+            mark(&reverse_btn, !per_key && l.color_mode == ColorMode::RainbowReversed);
             for (b, c) in &preset_btns {
-                mark(b, !l.rainbow && *c == l.rgb);
+                mark(b, solid && *c == current);
             }
-            hex.set_label(&if l.rainbow { "Arcoíris (recorre todos los colores)".to_string() } else { format!("#{:02X}{:02X}{:02X}", l.rgb[0], l.rgb[1], l.rgb[2]) });
+            color_info.set_label(&if per_key {
+                format!("Pincel {}", hex(s.brush))
+            } else if !l.effect.uses_color() {
+                "Este efecto usa sus propios colores".to_string()
+            } else if solid {
+                hex(l.rgb)
+            } else {
+                l.color_mode.label().to_string()
+            });
             let mut c = format!("Vista previa · {}", l.effect.label());
             if !allowed.is_empty() {
                 c += &format!(" hacia {}", l.direction.label().to_lowercase());
+            }
+            if per_key {
+                c = "Por tecla · haz clic o arrastra para pintar".to_string();
             }
             caption.set_label(&c);
         })
@@ -251,6 +343,21 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
         Rc::new(move |f: &dyn Fn(&mut Lighting)| {
             f(&mut ui.shared.borrow_mut().lighting);
             refresh();
+        })
+    };
+    // Elegir un color: en «Por tecla» es el pincel; en los demás, el color del efecto.
+    let pick: Rc<dyn Fn([u8; 3])> = {
+        let (ui, edit, refresh) = (ui.clone(), edit.clone(), refresh.clone());
+        Rc::new(move |c: [u8; 3]| {
+            if ui.shared.borrow().lighting.effect == Effect::Custom {
+                ui.shared.borrow_mut().brush = c;
+                refresh();
+            } else {
+                edit(&|l| {
+                    l.color_mode = ColorMode::Fixed;
+                    l.rgb = c;
+                });
+            }
         })
     };
     refresh();
@@ -266,31 +373,42 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
             }
         });
     }
+    for (p, b) in &template_buttons {
+        let (p, ui, refresh) = (*p, ui.clone(), refresh.clone());
+        b.connect_clicked(move |_| {
+            let mut s = ui.shared.borrow_mut();
+            s.custom = patterns::apply(p, s.brush);
+            s.custom_dirty = true;
+            drop(s);
+            refresh();
+        });
+    }
     {
         let edit = edit.clone();
-        rainbow_btn.connect_clicked(move |_| edit(&|l| l.rainbow = true));
+        rainbow_btn.connect_clicked(move |_| edit(&|l| l.color_mode = ColorMode::Rainbow));
+    }
+    {
+        let edit = edit.clone();
+        reverse_btn.connect_clicked(move |_| edit(&|l| l.color_mode = ColorMode::RainbowReversed));
     }
     for (b, c) in &preset_btns {
-        let (edit, c, custom) = (edit.clone(), *c, custom.clone());
+        let (pick, c, custom) = (pick.clone(), *c, custom.clone());
         b.connect_clicked(move |_| {
-            edit(&|l| {
-                l.rainbow = false;
-                l.rgb = c;
-            });
+            pick(c);
             custom.set_rgba(&rgba(c));
         });
     }
     {
-        let (edit, ui) = (edit.clone(), ui.clone());
+        let (pick, ui) = (pick.clone(), ui.clone());
         custom.connect_rgba_notify(move |c| {
             let v = c.rgba();
             let rgb = [(v.red() * 255.0).round() as u8, (v.green() * 255.0).round() as u8, (v.blue() * 255.0).round() as u8];
             // Si el cambio viene de un botón de color ya está aplicado.
-            if ui.shared.borrow().lighting.rgb != rgb {
-                edit(&|l| {
-                    l.rainbow = false;
-                    l.rgb = rgb;
-                });
+            let s = ui.shared.borrow();
+            let cur = if s.lighting.effect == Effect::Custom { s.brush } else { s.lighting.rgb };
+            drop(s);
+            if cur != rgb {
+                pick(rgb);
             }
         });
     }
@@ -317,6 +435,19 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
         });
     }
 
+    // Guarda el dibujo por tecla en disco cuando cambia.
+    {
+        let ui = ui.clone();
+        gtk::glib::timeout_add_local(Duration::from_secs(2), move || {
+            let mut s = ui.shared.borrow_mut();
+            if s.custom_dirty {
+                s.custom_dirty = false;
+                patterns::save(&s.custom);
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+    }
+
     {
         let ui2 = ui.clone();
         let set_wired = {
@@ -329,17 +460,31 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
         set_wired(ui.wired());
         ui.on_presence.borrow_mut().push(Box::new(move |p| set_wired(matches!(p, ak820_core::Presence::Wired { .. }))));
         apply.connect_clicked(move |b| {
-            let l = ui2.shared.borrow().lighting;
+            let (l, bank) = {
+                let s = ui2.shared.borrow();
+                (s.lighting, s.custom)
+            };
             b.set_sensitive(false);
             let ui3 = ui2.clone();
             let b2 = b.clone();
-            worker::run(move || Keyboard::open().and_then(|mut k| k.set_lighting(&l)), move |r| {
-                b2.set_sensitive(ui3.wired());
-                match r {
-                    Ok(()) => ui3.toast(&format!("Luces: {}", l.effect.label())),
-                    Err(e) => ui3.toast(&e.to_string()),
-                }
-            });
+            worker::run(
+                move || {
+                    Keyboard::open().and_then(|mut k| {
+                        if l.effect == Effect::Custom {
+                            k.set_custom(&bank, l.brightness)
+                        } else {
+                            k.set_lighting(&l)
+                        }
+                    })
+                },
+                move |r| {
+                    b2.set_sensitive(ui3.wired());
+                    match r {
+                        Ok(()) => ui3.toast(&format!("Luces: {}", l.effect.label())),
+                        Err(e) => ui3.toast(&e.to_string()),
+                    }
+                },
+            );
         });
     }
 

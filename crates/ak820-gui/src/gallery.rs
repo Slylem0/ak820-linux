@@ -7,11 +7,16 @@ use ak820_core::media::{self, Adjust};
 use image::imageops::FilterType;
 use image::RgbImage;
 
-pub fn dir() -> PathBuf {
+/// ~/.local/share/ak820-linux
+pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
-    base.join("ak820-linux").join("galeria")
+    base.join("ak820-linux")
+}
+
+pub fn dir() -> PathBuf {
+    data_dir().join("galeria")
 }
 
 const EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "mp4", "mkv", "webm", "mov", "avi", "m4v"];

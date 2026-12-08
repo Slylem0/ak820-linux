@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use ak820_core::media::{self, Adjust};
-use ak820_core::{detect, local_now, Direction, Effect, Keyboard, Lighting, Presence, Sleep};
+use ak820_core::{detect, ColorMode, local_now, Direction, Effect, Keyboard, Lighting, Presence, Sleep};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -46,6 +46,9 @@ enum Cmd {
         color: String,
         #[arg(long)]
         rainbow: bool,
+        /// Arcoíris en sentido contrario
+        #[arg(long)]
+        reverse: bool,
         #[arg(long, default_value_t = 4)]
         brightness: u8,
         #[arg(long, default_value_t = 3)]
@@ -115,7 +118,7 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("\rListo{}", if missing > 0 { format!(" ({missing} bloques sin confirmación)") } else { String::new() });
             Ok(())
         }
-        Cmd::Lights { effect, color, rainbow, brightness, speed, direction } => {
+        Cmd::Lights { effect, color, rainbow, reverse, brightness, speed, direction } => {
             let effect = effect_by_name(&effect).ok_or("Efecto desconocido: mira `ak820 effects`")?;
             let rgb = parse_hex(&color).ok_or("Color inválido, usa hex como ff8f57")?;
             let direction = match direction.as_str() {
@@ -124,7 +127,12 @@ fn run(cli: Cli) -> Result<(), String> {
                 "down" => Direction::Down,
                 _ => Direction::Right,
             };
-            let l = Lighting { effect, rgb, rainbow, brightness, speed, direction };
+            let color_mode = match (rainbow, reverse) {
+                (_, true) => ColorMode::RainbowReversed,
+                (true, false) => ColorMode::Rainbow,
+                _ => ColorMode::Fixed,
+            };
+            let l = Lighting { effect, rgb, color_mode, brightness, speed, direction };
             Keyboard::open().and_then(|mut k| k.set_lighting(&l)).map_err(|e| e.to_string())?;
             println!("Luces: {}", effect.label());
             Ok(())

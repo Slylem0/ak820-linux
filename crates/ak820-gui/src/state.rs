@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ak820_core::media::{Adjust, Source};
-use ak820_core::{Lighting, Presence};
+use ak820_core::{Lighting, Presence, LED_COUNT};
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use image::RgbImage;
@@ -21,6 +21,12 @@ pub struct Shared {
     pub frame_idx: usize,
     pub busy: bool,
     pub lighting: Lighting,
+    /// Colores del modo «Por tecla», por índice de LED.
+    pub custom: [[u8; 3]; LED_COUNT],
+    /// Hay cambios sin guardar en disco.
+    pub custom_dirty: bool,
+    /// Color con el que se pintan las teclas.
+    pub brush: [u8; 3],
 }
 
 impl Default for Shared {
@@ -35,6 +41,9 @@ impl Default for Shared {
             frame_idx: 0,
             busy: false,
             lighting: Lighting::default(),
+            custom: crate::patterns::load().unwrap_or_else(crate::patterns::default_custom),
+            custom_dirty: false,
+            brush: [255, 143, 87],
         }
     }
 }

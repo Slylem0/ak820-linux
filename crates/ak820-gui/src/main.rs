@@ -1,6 +1,7 @@
 mod gallery;
 mod keyboard_view;
 mod lights;
+mod patterns;
 mod screen;
 mod state;
 mod system;
@@ -34,6 +35,7 @@ const CSS: &str = r#"
 .lights-card { padding: 16px 18px; }
 .effect-chip { padding: 6px 10px; border-radius: 10px; font-weight: 500; }
 .effect-chip:checked { background: @accent_bg_color; color: @accent_fg_color; }
+.effect-custom:not(:checked) { background-image: linear-gradient(90deg, alpha(#ff4d4d,0.22), alpha(#ffd60a,0.22), alpha(#28e65a,0.22), alpha(#285aff,0.22), alpha(#c03cff,0.22)); }
 .swatch { padding: 3px; min-width: 0; min-height: 0; border-radius: 99px; outline: 2px solid transparent; outline-offset: -1px; transition: outline-color 150ms; }
 .swatch.selected { outline-color: @accent_color; }
 .apply-big { padding: 12px 28px; font-weight: 700; }
@@ -128,6 +130,22 @@ fn build(app: &adw::Application, file: Option<std::path::PathBuf>) {
         stack.set_visible_child_name(&name);
     }
     window.present();
+
+    // AK820_SNAPSHOT=archivo.png: guarda una captura de la ventana y sale (para la documentación).
+    if let Ok(path) = std::env::var("AK820_SNAPSHOT") {
+        let w = window.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(2500), move || {
+            let paintable = gtk::WidgetPaintable::new(Some(&w));
+            let (pw, ph) = (w.width() as f32, w.height() as f32);
+            let snap = gtk::Snapshot::new();
+            paintable.snapshot(&snap, pw as f64, ph as f64);
+            if let (Some(node), Some(renderer)) = (snap.to_node(), w.native().and_then(|n| n.renderer())) {
+                let tex = renderer.render_texture(&node, Some(&gtk::graphene::Rect::new(0.0, 0.0, pw, ph)));
+                let _ = tex.save_to_png(&path);
+            }
+            w.close();
+        });
+    }
     if let Some(f) = file {
         if let Some(open) = ui.open_file.borrow().as_ref() {
             open(&f);

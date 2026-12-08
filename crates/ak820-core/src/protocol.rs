@@ -125,6 +125,26 @@ pub enum Effect {
     Pulsating,
     Tilt,
     Shuttle,
+    /// Un color distinto por tecla (banco RGB, comando 0x23).
+    Custom,
+}
+
+/// Cómo se colorea el efecto (byte 8 del paquete de modo).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorMode {
+    Fixed = 0,
+    Rainbow = 1,
+    RainbowReversed = 2,
+}
+
+impl ColorMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            ColorMode::Fixed => "Un color",
+            ColorMode::Rainbow => "Arcoíris",
+            ColorMode::RainbowReversed => "Arcoíris invertido",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,16 +167,26 @@ impl Direction {
 }
 
 impl Effect {
-    pub const ALL: [Effect; 20] = [
+    /// Los 20 efectos del firmware (0x00..=0x13) más el modo por tecla (0x80).
+    pub const ALL: [Effect; 21] = [
         Effect::Off, Effect::Static, Effect::SingleOn, Effect::SingleOff, Effect::Glittering,
         Effect::Falling, Effect::Colourful, Effect::Breath, Effect::Spectrum, Effect::Outward,
         Effect::Scrolling, Effect::Rolling, Effect::Rotating, Effect::Explode, Effect::Launch,
         Effect::Ripples, Effect::Flowing, Effect::Pulsating, Effect::Tilt, Effect::Shuttle,
+        Effect::Custom,
     ];
 
     /// Byte del modo en el firmware.
     pub fn code(self) -> u8 {
-        Self::ALL.iter().position(|e| *e == self).unwrap() as u8
+        match self {
+            Effect::Custom => 0x80,
+            e => Self::ALL.iter().position(|x| *x == e).unwrap() as u8,
+        }
+    }
+
+    /// ¿Usa el color / arcoíris del paquete de modo?
+    pub fn uses_color(self) -> bool {
+        !matches!(self, Effect::Off | Effect::Custom | Effect::Spectrum)
     }
 
     pub fn label(self) -> &'static str {
@@ -181,6 +211,7 @@ impl Effect {
             Effect::Pulsating => "Pulso",
             Effect::Tilt => "Inclinación",
             Effect::Shuttle => "Lanzadera",
+            Effect::Custom => "Por tecla",
         }
     }
 
@@ -193,7 +224,7 @@ impl Effect {
     }
 
     pub fn uses_speed(self) -> bool {
-        !matches!(self, Effect::Off | Effect::Static)
+        !matches!(self, Effect::Off | Effect::Static | Effect::Custom)
     }
 }
 
@@ -202,7 +233,7 @@ impl Effect {
 pub struct Lighting {
     pub effect: Effect,
     pub rgb: [u8; 3],
-    pub rainbow: bool,
+    pub color_mode: ColorMode,
     /// 0..=5
     pub brightness: u8,
     /// 0..=5
@@ -215,7 +246,7 @@ impl Default for Lighting {
         Lighting {
             effect: Effect::Flowing,
             rgb: [255, 143, 87],
-            rainbow: true,
+            color_mode: ColorMode::Rainbow,
             brightness: 4,
             speed: 3,
             direction: Direction::Right,
@@ -225,24 +256,36 @@ impl Default for Lighting {
 
 pub const MAX_LEVEL: u8 = 5;
 
-/// Datos del modo de luz. "Apagado" y "Fijo" no existen como tales en el firmware:
-/// se emulan con "al pulsar" a brillo 0 y "respiración" a velocidad 0.
+/// Datos del modo de luz (cmd 0x13), tal como los manda el driver oficial:
+/// `[modo R G B 0 0 0 0 colorido brillo velocidad dirección 0 0 AA 55]`.
 pub fn lighting_data(l: &Lighting) -> Packet {
-    let (effect, speed, brightness) = match l.effect {
-        Effect::Off => (Effect::SingleOn, 0, 0),
-        Effect::Static => (Effect::Breath, 0, l.brightness),
-        e => (e, l.speed, l.brightness),
-    };
     let mut p = [0u8; PACKET_LEN];
-    p[0] = effect.code();
+    p[0] = l.effect.code();
     p[1..4].copy_from_slice(&l.rgb);
-    p[8] = l.rainbow as u8;
-    p[9] = brightness.min(MAX_LEVEL);
-    p[10] = speed.min(MAX_LEVEL);
+    p[8] = l.color_mode as u8;
+    p[9] = l.brightness.min(MAX_LEVEL);
+    p[10] = l.speed.min(MAX_LEVEL);
     p[11] = l.direction as u8;
-    p[14] = 0x55;
-    p[15] = 0xAA;
+    p[14] = 0xAA;
+    p[15] = 0x55;
     p
+}
+
+/// Cantidad de LED que direcciona el firmware (no todos existen en el AK820 Pro).
+pub const LED_COUNT: usize = 144;
+pub const CMD_RGB_BANK: u8 = 0x23;
+pub const CMD_COMMIT: u8 = 0x02;
+
+/// Banco de colores por tecla: 144 × `[índice, R, G, B]` + `AA 55`, en 9 paquetes de 64 B.
+pub fn rgb_bank(colors: &[[u8; 3]; LED_COUNT]) -> Vec<Packet> {
+    let mut buf = vec![0u8; PACKET_LEN * 9];
+    for (i, c) in colors.iter().enumerate() {
+        buf[i * 4] = i as u8;
+        buf[i * 4 + 1..i * 4 + 4].copy_from_slice(c);
+    }
+    buf[574] = 0xAA;
+    buf[575] = 0x55;
+    buf.chunks(PACKET_LEN).map(|c| c.try_into().unwrap()).collect()
 }
 
 /// RGB888 → RGB565 little-endian.
@@ -340,16 +383,27 @@ mod tests {
     }
 
     #[test]
-    fn lighting_emulated_modes() {
+    fn lighting_sent_as_is() {
         let mut l = Lighting { effect: Effect::Static, brightness: 3, speed: 4, ..Default::default() };
         let p = lighting_data(&l);
-        assert_eq!(p[0], Effect::Breath.code());
-        assert_eq!((p[9], p[10]), (3, 0));
-        l.effect = Effect::Off;
+        assert_eq!((p[0], p[8], p[9], p[10]), (0x01, 1, 3, 4));
+        assert_eq!(&p[14..16], &[0xAA, 0x55]);
+        l.effect = Effect::Custom;
+        l.color_mode = ColorMode::RainbowReversed;
         let p = lighting_data(&l);
-        assert_eq!(p[0], Effect::SingleOn.code());
-        assert_eq!((p[9], p[10]), (0, 0));
-        assert_eq!(&p[14..16], &[0x55, 0xAA]);
+        assert_eq!((p[0], p[8]), (0x80, 2));
+        assert_eq!(Effect::Shuttle.code(), 0x13);
+    }
+
+    #[test]
+    fn rgb_bank_layout() {
+        let mut c = [[0u8; 3]; LED_COUNT];
+        c[1] = [10, 20, 30];
+        let b = rgb_bank(&c);
+        assert_eq!(b.len(), 9);
+        assert_eq!(&b[0][4..8], &[1, 10, 20, 30]);
+        assert_eq!(b[8][63], 0x55);
+        assert_eq!(b[8][62], 0xAA);
     }
 
     #[test]

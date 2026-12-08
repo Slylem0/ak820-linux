@@ -9,7 +9,7 @@ pub mod media;
 pub mod protocol;
 
 pub use device::{detect, Error, Keyboard, Presence};
-pub use protocol::{DateTime, Direction, Effect, Lighting, Sleep};
+pub use protocol::{ColorMode, DateTime, Direction, Effect, Lighting, Sleep, LED_COUNT};
 
 /// Hora local del sistema.
 pub fn local_now() -> DateTime {
