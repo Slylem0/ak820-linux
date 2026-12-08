@@ -290,8 +290,12 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
             (rainbow_btn.clone(), reverse_btn.clone(), preset_btns.clone(), dir_buttons.clone());
         let (custom_rev, color_card, color_title) = (custom_rev.clone(), color_card.clone(), color_title.clone());
         Rc::new(move || {
-            let s = ui.shared.borrow();
-            let l: Lighting = s.lighting;
+            // Copia y suelta el estado antes de tocar widgets: `set_active` dispara
+            // señales que vuelven a escribirlo (antes esto abortaba la app).
+            let (l, brush) = {
+                let s = ui.shared.borrow();
+                (s.lighting, s.brush)
+            };
             let per_key = l.effect == Effect::Custom;
             let allowed = l.effect.directions();
             for ((d, _), b) in DIRS.iter().zip(&dir_buttons) {
@@ -311,7 +315,7 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
             reverse_btn.set_visible(!per_key);
 
             let mark = |b: &gtk::Button, on: bool| if on { b.add_css_class("selected") } else { b.remove_css_class("selected") };
-            let current = if per_key { s.brush } else { l.rgb };
+            let current = if per_key { brush } else { l.rgb };
             let solid = per_key || l.color_mode == ColorMode::Fixed;
             mark(&rainbow_btn, !per_key && l.color_mode == ColorMode::Rainbow);
             mark(&reverse_btn, !per_key && l.color_mode == ColorMode::RainbowReversed);
@@ -319,7 +323,7 @@ pub fn page(ui: &Rc<Ui>) -> gtk::Widget {
                 mark(b, solid && *c == current);
             }
             color_info.set_label(&if per_key {
-                format!("Pincel {}", hex(s.brush))
+                format!("Pincel {}", hex(brush))
             } else if !l.effect.uses_color() {
                 "Este efecto usa sus propios colores".to_string()
             } else if solid {
